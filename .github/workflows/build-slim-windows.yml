@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: 检出 StarCore
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: 检出 Tailcat 运行时源码
         uses: actions/checkout@v4
@@ -74,6 +76,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cppwinrt
             mingw-w64-ucrt-x86_64-curl-winssl
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-libtiff
             mingw-w64-ucrt-x86_64-miniupnpc
             mingw-w64-ucrt-x86_64-nlohmann-json
             mingw-w64-ucrt-x86_64-onevpl
