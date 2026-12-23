@@ -1,0 +1,129 @@
+name: 构建 Windows 轻量包
+
+# 手动触发：Actions -> 构建 Windows 轻量包 -> Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      no_tray:
+        description: 关闭托盘（不链接静态 Qt，体积更小，但没有托盘图标）
+        type: boolean
+        default: false
+      tailcat_ref:
+        description: Tailcat 固定提交
+        type: string
+        default: b9491c13c63925af4119aca70bd21b1691ff3d5b
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 轻量包
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: 检出 StarCore
+        uses: actions/checkout@v4
+
+      - name: 检出 Tailcat 运行时源码
+        uses: actions/checkout@v4
+        with:
+          repository: tailscale/tailcat
+          ref: ${{ inputs.tailcat_ref }}
+          path: tailcat-src
+
+      # Tailcat 的 go.mod 固定要求 Go 1.27.4，版本不一致会导致构建失败
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: 记录 Node.js 路径
+        shell: pwsh
+        run: |
+          $nodeDir = Split-Path -Parent (Get-Command node).Source
+          "NODEJS_PATH=$nodeDir" >> $env:GITHUB_ENV
+
+      # 运行器磁盘只有约 14 GB，先清掉与本次构建无关的 Android SDK / Chrome
+      - name: 释放磁盘空间
+        shell: pwsh
+        run: |
+          foreach ($path in @("$env:ANDROID_HOME", "C:\Android", "C:\Program Files\Android",
+                              "C:\Program Files\Google\Chrome")) {
+            if ($path -and (Test-Path $path)) { Remove-Item -Recurse -Force $path -ErrorAction SilentlyContinue }
+          }
+          Get-PSDrive C | Select-Object Used, Free
+
+      - name: 安装 MSYS2 依赖
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-qt6-static
+            mingw-w64-ucrt-x86_64-MinHook
+
+      - name: 构建 Tailcat 运行时（远端游玩必需）
+        shell: pwsh
+        run: |
+          .\tools\tailcat\build-native.ps1 -Target Windows `
+            -TailcatSource "${{ github.workspace }}\tailcat-src" `
+            -Go (Get-Command go).Source `
+            -ToolCache "${{ runner.temp }}\tailcat-build" `
+            -Msys2 C:\msys64
+          if (!(Test-Path "cmake-build-tailcat\windows-amd64\libtailcat.dll")) {
+            throw "libtailcat.dll 未生成"
+          }
+
+      - name: 构建轻量包
+        shell: msys2 {0}
+        env:
+          MSYS2_PATH_TYPE: inherit
+          SUNSHINE_TAILCAT_DIR: ${{ github.workspace }}\cmake-build-tailcat\windows-amd64
+          SLIM_NO_TRAY: ${{ inputs.no_tray && '1' || '0' }}
+        run: |
+          export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
+          bash packaging/windows/build-slim.sh
+
+      - name: 打包 ZIP
+        shell: pwsh
+        run: |
+          $dist = "dist\StarCore-slim"
+          if (!(Test-Path "$dist\sunshine.exe")) { throw "未生成 sunshine.exe" }
+          if (!(Test-Path "$dist\libtailcat.dll")) { throw "未打包 libtailcat.dll" }
+          if (!(Test-Path "$dist\assets\web\index.html")) { throw "未打包 Web UI" }
+
+          $zip = "dist\StarCore-Windows-x64-slim.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$dist\*" -DestinationPath $zip -CompressionLevel Optimal
+
+          $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+          "包体积：$size MB" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Get-ChildItem $dist | Select-Object Name
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarCore-Windows-x64-slim
+          path: dist/StarCore-Windows-x64-slim.zip
+          if-no-files-found: error
+          retention-days: 14

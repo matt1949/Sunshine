@@ -2049,18 +2049,13 @@ namespace video {
       // B-frames delay decoder output, so never use them
       ctx->max_b_frames = 0;
 
-      // Use an infinite GOP length since I-frames are generated on demand
-      // Exception: encoders with FIXED_GOP_SIZE flag don't support on-demand IDR
-      if (encoder.flags & FIXED_GOP_SIZE) {
-        // Fixed GOP for encoders that don't support on-demand IDR (e.g. Media Foundation)
-        ctx->gop_size = 120;  // ~2 seconds at 60 FPS - larger to reduce oversized IDR frame frequency
-        ctx->keyint_min = 120;
-      } else {
-        ctx->gop_size = encoder.flags & LIMITED_GOP_SIZE ?
-                          std::numeric_limits<std::int16_t>::max() :
-                          std::numeric_limits<int>::max();
-        ctx->keyint_min = std::numeric_limits<int>::max();
-      }
+      // 公网/弱网远控时，客户端一旦丢包就必须等到下一个关键帧才能恢复画面。
+      // 原始实现使用"无限 GOP + 按需 IDR"，但部分硬件编码器（尤其是 AV1）并不会
+      // 按请求真正产生关键帧，会导致客户端长时间停在"等待 IDR"状态、画面花屏。
+      // 这里改为固定约 2 秒的 GOP，作为按需 IDR 失效时的兜底恢复点。
+      const int recovery_gop = (config.framerate > 0 ? config.framerate : 30) * 2;
+      ctx->gop_size = recovery_gop;
+      ctx->keyint_min = recovery_gop;
 
       // Some client decoders have limits on the number of reference frames
       if (config.numRefFrames) {

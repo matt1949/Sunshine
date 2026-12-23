@@ -257,7 +257,10 @@ namespace NVENC_NAMESPACE {
     const video::config_t &client_config,
     const GUID &encode_guid
   ) {
-    enc_config.gopLength = NVENC_INFINITE_GOPLENGTH;
+    // 关键帧间隔固定为约 2 秒。Sunshine 原实现依赖"按需 IDR"，但 AV1 等编码器
+    // 可能忽略强制 IDR 请求，弱网丢包后客户端会长时间无法恢复画面。
+    const auto fps = client_config.framerate > 0 ? static_cast<std::uint32_t>(client_config.framerate) : 60U;
+    enc_config.gopLength = fps * 2;
     enc_config.frameIntervalP = 1;
     enc_config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
     enc_config.rcParams.zeroReorderDelay = 1;
@@ -587,6 +590,7 @@ namespace NVENC_NAMESPACE {
     encoder_params.width = client_config.width;
     encoder_params.height = client_config.height;
     encoder_params.buffer_format = buffer_format;
+    encoder_params.codec = client_config.videoFormat;
     encoder_params.rfi = true;
 
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session_params = {NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER};
@@ -765,10 +769,14 @@ namespace NVENC_NAMESPACE {
     }
 
     auto data_pointer = (uint8_t *) lock_bitstream.bitstreamBufferPtr;
+    // AV1 的关键帧在驱动中可能上报为 NV_ENC_PIC_TYPE_I 而不是 IDR。若只识别 IDR，
+    // Sunshine 会把关键帧当作普通帧发送，客户端将永远等不到可用的恢复帧（画面花屏）。
+    const bool is_idr = lock_bitstream.pictureType == NV_ENC_PIC_TYPE_IDR ||
+                        (encoder_params.codec == 2 && lock_bitstream.pictureType == NV_ENC_PIC_TYPE_I);
     ::nvenc::nvenc_encoded_frame encoded_frame {
       {data_pointer, data_pointer + lock_bitstream.bitstreamSizeInBytes},
       lock_bitstream.outputTimeStamp,
-      lock_bitstream.pictureType == NV_ENC_PIC_TYPE_IDR,
+      is_idr,
       encoder_state.rfi_needs_confirmation,
     };
 

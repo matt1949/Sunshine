@@ -1491,6 +1491,77 @@ namespace nvhttp {
   }
 
   /**
+   * @brief 以隐藏窗口方式启动一个主机本地命令。
+   * @param command_line 完整命令行（可执行文件与参数）。
+   * @return 进程创建成功时为 true。
+   */
+  static bool run_host_command(const std::wstring &command_line) {
+    STARTUPINFOW startup_info {};
+    startup_info.cb = sizeof(startup_info);
+    startup_info.dwFlags = STARTF_USESHOWWINDOW;
+    startup_info.wShowWindow = SW_HIDE;
+
+    PROCESS_INFORMATION process_info {};
+    // CreateProcessW 需要一个可写缓冲区，因此这里复制一份命令行。
+    std::wstring mutable_command_line = command_line;
+    if (!CreateProcessW(nullptr, mutable_command_line.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &startup_info, &process_info)) {
+      return false;
+    }
+
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
+    return true;
+  }
+
+  /**
+   * @brief 已配对客户端无需建立串流即可请求的主机电源操作。
+   * @details 仅接受 shutdown(关机)、restart(重启)、sleep(睡眠)、logout(注销)。
+   *          请求仍经过 GameStream HTTPS 的证书验证，只有已配对客户端可以调用。
+   * @param response GameStream HTTPS 响应。
+   * @param request 带有 action 参数的 GameStream HTTPS 请求。
+   */
+  static void host_control(const resp_https_t &response, const req_https_t &request) {
+    using status = SimpleWeb::StatusCode;
+    const auto args = request->parse_query_string();
+    const auto action = get_arg(args, "action", "");
+
+    wchar_t system_directory[MAX_PATH] {};
+    const auto system_directory_length = GetSystemDirectoryW(system_directory, MAX_PATH);
+    const std::wstring shutdown_exe = system_directory_length > 0 ?
+                                        std::wstring {system_directory, system_directory_length} + L"\\shutdown.exe" :
+                                        std::wstring {L"shutdown.exe"};
+
+    std::wstring command_line;
+    if (action == "shutdown") {
+      command_line = L"\"" + shutdown_exe + L"\" /s /t 0";
+    } else if (action == "restart") {
+      command_line = L"\"" + shutdown_exe + L"\" /r /t 0";
+    } else if (action == "logout") {
+      command_line = L"\"" + shutdown_exe + L"\" /l";
+    } else if (action == "sleep") {
+      // 使用系统 powrprof 入口进入睡眠，避免额外链接依赖。
+      command_line = L"rundll32.exe powrprof.dll,SetSuspendState 0,1,0";
+    } else {
+      BOOST_LOG(warning) << "[HOST_CONTROL] action="sv << action << " result=invalid_action"sv;
+      response->write(status::client_error_bad_request, R"({"error":"invalid_action"})",
+                      {{"Content-Type", "application/json"}, {"Cache-Control", "no-store"}});
+      return;
+    }
+
+    if (!run_host_command(command_line)) {
+      BOOST_LOG(error) << "[HOST_CONTROL] action="sv << action << " result=failed"sv;
+      response->write(status::server_error_internal_server_error, R"({"error":"command_failed"})",
+                      {{"Content-Type", "application/json"}, {"Cache-Control", "no-store"}});
+      return;
+    }
+
+    BOOST_LOG(info) << "[HOST_CONTROL] action="sv << action << " result=ok"sv;
+    response->write(status::success_ok, R"({"result":"ok"})",
+                    {{"Content-Type", "application/json"}, {"Cache-Control", "no-store"}});
+  }
+
+  /**
    * @brief Read or write the clipboard for a paired client with an owned active stream.
    * @details GET replies with UTF-8 plain text. POST accepts UTF-8 plain text and replies
    *          with HTTP 204. The same 64 KiB limit applies to both directions.
@@ -1606,11 +1677,8 @@ namespace nvhttp {
       if (!config::sunshine.file_transfer_enabled) {
         return reply(response, args, status::client_error_forbidden, {{"error", "disabled"}});
       }
-      if (!stream::owns_display_session(get_arg(args, "uniqueid", ""), certificate, false)) {
-        // The upload destructor uses the desktop user's permissions for cleanup.
-        uploads.erase(certificate);
-        return reply(response, args, status::client_error_forbidden, {{"error", "no_stream"}});
-      }
+      // 文件传输不再要求存在活动串流：客户端的主机工具页可以在不进入串流桌面的情况下
+      // 浏览共享目录并收发文件。请求本身仍受 GameStream HTTPS 的证书校验保护。
       try {
         platf::with_desktop_user([&] {
           handle_files(response, request, certificate, args);
@@ -1968,6 +2036,7 @@ namespace nvhttp {
       https_server.resource["^/clipboard$"][method] = [&https_server](auto response, auto request) {
         client_clipboard(response, request, https_server.verified_certificate(request));
       };
+      https_server.resource["^/host-control$"][method] = host_control;
     }
 #endif
     https_server.resource["^/display-devices$"]["GET"] = [&https_server](auto response, auto request) {

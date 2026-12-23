@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# 在 MSYS2 UCRT64 环境中构建轻量版 StarCore（Sunshine）Windows 便携包。
+# 用法（MSYS2 UCRT64 终端中）：
+#   packaging/windows/build-slim.sh
+# 可选环境变量：
+#   BUILD_DIR            构建目录，默认 build-slim
+#   DIST_DIR             暂存目录，默认 dist/StarCore-slim
+#   SUNSHINE_TAILCAT_DIR libtailcat.dll 所在目录（远端游玩必需），可传 Windows 路径
+#   SLIM_NO_TRAY=1       关闭托盘（去掉静态 Qt 依赖，包体积明显更小）
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+if [[ "${MSYSTEM:-}" != "UCRT64" ]]; then
+  echo "请在 MSYS2 UCRT64 环境中运行（开始菜单：MSYS2 UCRT64 Shell）。当前 MSYSTEM=${MSYSTEM:-未设置}" >&2
+  exit 1
+fi
+
+BUILD_DIR="${BUILD_DIR:-build-slim}"
+DIST_DIR="${DIST_DIR:-dist/StarCore-slim}"
+
+# 允许从 PowerShell 传入 Windows 风格路径，并转换为 CMake 可识别的混合路径。
+if [[ "${SUNSHINE_TAILCAT_DIR:-}" =~ ^[A-Za-z]: ]]; then
+  SUNSHINE_TAILCAT_DIR="$(cygpath -m "$SUNSHINE_TAILCAT_DIR")"
+fi
+
+cmake_options=(
+  -B "$BUILD_DIR"
+  -G Ninja
+  -S .
+  -DCMAKE_BUILD_TYPE=Release
+  -DBUILD_TESTS=OFF
+  -DBUILD_DOCS=OFF
+  -DBUILD_WERROR=OFF
+  -DSUNSHINE_ASSETS_DIR=assets
+  -DSUNSHINE_USE_STATIC_QT=ON
+  -DCMAKE_PREFIX_PATH="${MINGW_PREFIX}/qt6-static"
+)
+if [[ "${SLIM_NO_TRAY:-0}" == "1" ]]; then
+  cmake_options+=(-DSUNSHINE_ENABLE_TRAY=OFF)
+fi
+if [[ -n "${SUNSHINE_TAILCAT_DIR:-}" ]]; then
+  cmake_options+=("-DSUNSHINE_TAILCAT_DIR=${SUNSHINE_TAILCAT_DIR}")
+else
+  echo "警告：未提供 SUNSHINE_TAILCAT_DIR，打出的包不包含 libtailcat.dll，远端游玩将不可用。" >&2
+fi
+
+rm -rf "$BUILD_DIR" "$DIST_DIR"
+
+echo "==> 配置"
+cmake "${cmake_options[@]}"
+
+echo "==> 编译"
+ninja -C "$BUILD_DIR" sunshine sunshinesvc
+
+echo "==> 去除调试符号"
+strip -s "$BUILD_DIR/sunshine.exe" 2>/dev/null || true
+if [[ -f "$BUILD_DIR/tools/sunshinesvc.exe" ]]; then
+  strip -s "$BUILD_DIR/tools/sunshinesvc.exe" 2>/dev/null || true
+fi
+
+echo "==> 安装运行必需文件（不含驱动、ViGEmBus 安装器等可选项）"
+# application：sunshine.exe、sunshinesvc、运行时 DLL
+# assets：Windows 脚本与默认资源
+# Unspecified：通用资源与构建好的 Web UI（assets/web）
+for component in application assets Unspecified; do
+  cmake --install "$BUILD_DIR" --prefix "$DIST_DIR" --component "$component"
+done
+
+find "$DIST_DIR" -name "*.pdb" -delete 2>/dev/null || true
+
+echo "==> 完成：$DIST_DIR"
