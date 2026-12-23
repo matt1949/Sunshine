@@ -50,7 +50,20 @@ $sourceOptions = @()
 
 if ($Target -eq 'Windows') {
     if (!(Test-Path -LiteralPath (Join-Path $Msys2 'ucrt64/bin/gcc.exe'))) {
-        $Msys2 = 'D:/Program Files/msys64'
+        # 自动探测 MSYS2 安装位置：CI 运行器与本地路径不同，不能写死某个机器的目录。
+        $candidates = @()
+        if ($env:MSYS2_LOCATION) { $candidates += $env:MSYS2_LOCATION }
+        $candidates += @('C:/msys64', 'D:/Program Files/msys64')
+        foreach ($entry in ($env:PATH -split ';')) {
+            if ($entry -match '(?i)^(.*[\\/]msys64)[\\/]usr[\\/]bin') { $candidates += $Matches[1] }
+        }
+        $detected = $candidates | Where-Object {
+            $_ -and (Test-Path -LiteralPath (Join-Path $_ 'ucrt64/bin/gcc.exe'))
+        } | Select-Object -First 1
+        if (!$detected) {
+            throw "未找到 MSYS2 UCRT64 的 gcc，已尝试：$($candidates -join ', ')"
+        }
+        $Msys2 = $detected
     }
     $ucrtBin = (Resolve-Path -LiteralPath (Join-Path $Msys2 'ucrt64/bin')).Path
     $settings.CC = 'gcc'
