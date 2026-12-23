@@ -86,6 +86,14 @@ jobs:
             mingw-w64-ucrt-x86_64-qt6-static
             mingw-w64-ucrt-x86_64-MinHook
 
+      - name: 补齐 Qt 静态依赖
+        shell: msys2 {0}
+        run: |
+          # 逐个安装并容忍个别包名不存在，避免整步失败
+          for p in harfbuzz freetype fontconfig libpng brotli double-conversion pcre2 md4c libb2 zstd; do
+            pacman -S --needed --noconfirm "mingw-w64-ucrt-x86_64-$p" || echo "跳过 $p"
+          done
+
       - name: 构建 Tailcat 运行时（远端游玩必需）
         shell: pwsh
         env:
