@@ -141,6 +141,22 @@ jobs:
           if (!(Test-Path "$dist\drivers\sudovda")) { throw "未打包虚拟显示器驱动" }
           if (!(Test-Path "$dist\Start-StarCore.bat")) { throw "未打包后台服务启动入口" }
 
+          # VB-CABLE 许可允许原样分发官方 ZIP，但不允许未经许可集成进其他安装程序。
+          # 因此只附带未修改的官方包，由用户手动以管理员安装并按提示重启。
+          $vbCableZip = "$dist\third-party\VBCABLE_Driver_Pack46.zip"
+          curl.exe -fL --retry 2 --output "$vbCableZip" "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+          if ($LASTEXITCODE -ne 0) { throw "VB-CABLE 官方安装包下载失败" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $vbCableArchive = [System.IO.Compression.ZipFile]::OpenRead($vbCableZip)
+          try {
+            $entries = $vbCableArchive.Entries.FullName
+            if ($entries -notcontains "VBCABLE_Setup_x64.exe" -or $entries -notcontains "readme.txt") {
+              throw "VB-CABLE 官方安装包内容不完整"
+            }
+          } finally {
+            $vbCableArchive.Dispose()
+          }
+
           $zip = "dist\StarCore-Windows-x64.zip"
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path "$dist\*" -DestinationPath $zip -CompressionLevel Optimal

@@ -2062,7 +2062,7 @@ namespace stream {
       }
 
       try {
-        const auto peer_address = session->video.peer.address();
+        auto peer_address = session->video.peer.address();
         const bool wan = net::is_tailcat_peer(peer_address) ||
                          net::from_address(net::addr_to_normalized_string(peer_address)) == net::WAN;
         const double ratecontrol_packets_in_1ms = video_send_rate_packets_per_ms(
@@ -2187,9 +2187,10 @@ namespace stream {
               // Also trigger pacing before the first send_batch() of the frame
               // to account for the last send_batch() of the previous frame.
               if (wan || ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms || ratecontrol_frame_packets_sent == 0) {
-                auto due = ratecontrol_frame_start +
-                           std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
-                             ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms;
+                const auto pacing_elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  1ms * ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms
+                );
+                auto due = ratecontrol_frame_start + pacing_elapsed;
 
                 auto now = std::chrono::steady_clock::now();
                 if (now < due) {
@@ -2233,8 +2234,9 @@ namespace stream {
 
           // remember this in case the next frame comes immediately
           ratecontrol_next_frame_start = ratecontrol_frame_start +
-                                         std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
-                                           ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms;
+                                         std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                           1ms * ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms
+                                         );
 
           frame_network_latency_logger.second_point_now_and_log();
 

@@ -2161,7 +2161,7 @@ namespace confighttp {
     nlohmann::json output_tree;
     output_tree["enabled"] = config::audio.mic_uplink;
     output_tree["device"] = config::audio.mic_uplink_device;
-    output_tree["download_url"] = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip";
+    output_tree["download_url"] = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip";
     output_tree["official_url"] = "https://vb-audio.com/Cable/";
 
 #ifdef _WIN32
