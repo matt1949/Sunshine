@@ -822,7 +822,7 @@ namespace config {
     {},  // virtual_sink
     true,  // stream audio
     true,  // install_steam_drivers
-    true,  // mic_uplink
+    false,  // mic_uplink：可选功能，默认关闭，避免把 VB-CABLE 当成必装驱动
     "CABLE Input",  // mic_uplink_device
   };
 

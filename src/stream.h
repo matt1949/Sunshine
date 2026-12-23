@@ -6,6 +6,7 @@
 
 // standard includes
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -118,4 +119,14 @@ namespace stream {
    * @return Whether the caller owns a suitable running session.
    */
   bool owns_display_session(std::string_view unique_id, std::string_view client_cert, bool exclusive);
+
+  /**
+   * @brief 计算视频 UDP 每毫秒发包数，公网按码率平滑发送，局域网保持高速发送。
+   * @param wan 是否为公网或 Tailcat 会话。
+   * @param bitrate_kbps 编码视频码率，不含 FEC。
+   * @param fec_percentage FEC 冗余百分比。
+   * @param block_size 单个 UDP 分片字节数。
+   * @return 每毫秒允许发送的分片数，始终大于零。
+   */
+  double video_send_rate_packets_per_ms(bool wan, int bitrate_kbps, int fec_percentage, std::size_t block_size);
 }  // namespace stream

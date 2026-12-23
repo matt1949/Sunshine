@@ -1002,6 +1002,30 @@ namespace stream {
   }
 
   /**
+   * @brief 计算视频 UDP 发包速率，避免公网会话按局域网速度突发发送整帧。
+   * @details 公网使用客户端视频码率加 FEC 后的线上码率，并预留 25% 突发余量；
+   *          返回值保留小数，确保低码率下不会因整数取整而停止节流或除零。
+   * @param wan 是否为公网或 Tailcat 中继会话。
+   * @param bitrate_kbps 编码视频码率，不含 FEC。
+   * @param fec_percentage FEC 冗余百分比。
+   * @param block_size 单个 UDP 分片字节数。
+   * @return 每毫秒允许发送的分片数，始终大于零。
+   */
+  double video_send_rate_packets_per_ms(bool wan, int bitrate_kbps, int fec_percentage, std::size_t block_size) {
+    // 局域网保持原行为：按 1Gbps 链路的 80% 发送。
+    constexpr double LAN_BITS_PER_SECOND = std::giga::num * 0.8;
+    if (!wan) {
+      return LAN_BITS_PER_SECOND / 1000.0 / static_cast<double>(block_size) / 8.0;
+    }
+
+    const auto safe_bitrate_kbps = std::max(bitrate_kbps, 1000);
+    const auto safe_fec_percentage = std::clamp(fec_percentage, 0, 100);
+    const double wire_bits_per_second = safe_bitrate_kbps * 1000.0 * (100 + safe_fec_percentage) / 100.0;
+    constexpr double WAN_BURST_HEADROOM = 1.25;
+    return std::max(wire_bits_per_second * WAN_BURST_HEADROOM / 1000.0 / static_cast<double>(block_size) / 8.0, 0.01);
+  }
+
+  /**
    * @brief Replace a byte sequence in an encoded packet.
    *
    * @param original Original text value used when reporting a parsing failure.
@@ -2038,8 +2062,15 @@ namespace stream {
       }
 
       try {
-        // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
-        size_t ratecontrol_packets_in_1ms = std::giga::num * 80 / 100 / 1000 / blocksize / 8;
+        const auto peer_address = session->video.peer.address();
+        const bool wan = net::is_tailcat_peer(peer_address) ||
+                         net::from_address(net::addr_to_normalized_string(peer_address)) == net::WAN;
+        const double ratecontrol_packets_in_1ms = video_send_rate_packets_per_ms(
+          wan,
+          session->config.monitor.bitrate,
+          fecPercentage,
+          blocksize
+        );
 
         // Send less than 64K in a single batch.
         // On Windows, batches above 64K seem to bypass SO_SNDBUF regardless of its size,
@@ -2050,6 +2081,10 @@ namespace stream {
         // unusually small packet size.
         // Generic Segmentation Offload on Linux can't do more than 64.
         send_batch_size = std::min<size_t>(64, send_batch_size);
+        if (wan) {
+          // 公网每批最多约 16KB，并在每批之间按线上码率等待，避免整帧瞬间涌入 NAT/路由器。
+          send_batch_size = std::min<size_t>(16, send_batch_size);
+        }
 
         // Don't ignore the last ratecontrol group of the previous frame
         auto ratecontrol_frame_start = std::max(ratecontrol_next_frame_start, std::chrono::steady_clock::now());
@@ -2085,7 +2120,6 @@ namespace stream {
           auto shards = fec::encode(current_payload, blocksize, fecPercentage, session->config.minRequiredFecPackets, session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0);
           frame_fec_latency_logger.second_point_now_and_log();
 
-          auto peer_address = session->video.peer.address();
           auto batch_info = platf::batched_send_info_t {
             shards.headers.begin(),
             shards.prefixsize,
@@ -2152,7 +2186,7 @@ namespace stream {
               // Do pacing within the frame.
               // Also trigger pacing before the first send_batch() of the frame
               // to account for the last send_batch() of the previous frame.
-              if (ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms || ratecontrol_frame_packets_sent == 0) {
+              if (wan || ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms || ratecontrol_frame_packets_sent == 0) {
                 auto due = ratecontrol_frame_start +
                            std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
                              ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms;
@@ -2697,6 +2731,10 @@ namespace stream {
 
       session.audio.peer.address(addr);
       session.audio.peer.port(0);
+
+      const bool wan = net::is_tailcat_peer(addr) || net::from_address(net::addr_to_normalized_string(addr)) == net::WAN;
+      BOOST_LOG(info) << "Video pacing mode: "sv << (wan ? "WAN (bitrate-paced)" : "LAN (low-latency)")
+                      << ", bitrate="sv << session.config.monitor.bitrate << " Kbps, packetSize="sv << session.config.packetsize;
 
       session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
 

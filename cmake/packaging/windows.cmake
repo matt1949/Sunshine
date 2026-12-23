@@ -88,6 +88,9 @@ install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/path/"
 install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/autostart/"
         DESTINATION "scripts"
         COMPONENT autostart)
+install(FILES "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/Start-StarCore.bat"
+        DESTINATION "."
+        COMPONENT autostart)
 
 # scripts
 install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/firewall/"

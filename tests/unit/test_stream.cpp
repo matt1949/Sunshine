@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <src/stream.h>
 #include <string>
 #include <vector>
 
@@ -50,4 +51,22 @@ TEST(ConcatAndInsertTests, ConcatSmallStrideTest) {
   auto res = stream::concat_and_insert(1, 1, std::string_view {b1, sizeof(b1)}, std::string_view {b2, sizeof(b2)});
   auto expected = std::vector<uint8_t> {0, 'a', 0, 'b', 0, 'c', 0, 'd', 0, 'e'};
   ASSERT_EQ(res, expected);
+}
+
+TEST(StreamVideoPacingTests, LanKeepsOriginalHighSpeedRate) {
+  constexpr std::size_t block_size = 1024;
+  const auto rate = stream::video_send_rate_packets_per_ms(false, 10000, 20, block_size);
+  EXPECT_DOUBLE_EQ(rate, 800000000.0 / 1000.0 / block_size / 8.0);
+}
+
+TEST(StreamVideoPacingTests, WanRateIncludesFecAndBurstHeadroom) {
+  constexpr std::size_t block_size = 1024;
+  const auto rate = stream::video_send_rate_packets_per_ms(true, 10000, 20, block_size);
+  EXPECT_DOUBLE_EQ(rate, 10000 * 1000.0 * 1.2 * 1.25 / 1000.0 / block_size / 8.0);
+}
+
+TEST(StreamVideoPacingTests, WanRateNeverReachesZeroAtLowBitrate) {
+  const auto rate = stream::video_send_rate_packets_per_ms(true, 0, 0, 65535);
+  EXPECT_GT(rate, 0.0);
+  EXPECT_DOUBLE_EQ(rate, 1000 * 1000.0 * 1.25 / 1000.0 / 65535.0 / 8.0);
 }
