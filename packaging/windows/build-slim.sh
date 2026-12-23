@@ -72,8 +72,10 @@ fi
 echo "==> 安装运行必需文件（不含驱动、ViGEmBus 安装器等可选项）"
 # application：sunshine.exe、sunshinesvc、运行时 DLL
 # assets：Windows 脚本与默认资源
+# gamepad：ViGEmBus 安装器（虚拟 X360/DS4 手柄必需）
+# autostart / firewall：开机自启与防火墙脚本
 # Unspecified：通用资源与构建好的 Web UI（assets/web）
-for component in application assets Unspecified; do
+for component in application assets gamepad autostart firewall Unspecified; do
   cmake --install "$BUILD_DIR" --prefix "$DIST_DIR" --component "$component"
 done
 
