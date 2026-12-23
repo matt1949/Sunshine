@@ -71,7 +71,7 @@ const config = ref(props.config)
                   id="mic_uplink"
                   locale-prefix="config"
                   v-model="config.mic_uplink"
-                  default="true"
+                  default="false"
         ></Checkbox>
 
         <div class="mb-3">
