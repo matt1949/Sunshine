@@ -133,12 +133,14 @@ jobs:
       - name: 打包 ZIP
         shell: pwsh
         run: |
-          $dist = "dist\StarCore-slim"
+          $dist = "dist\StarCore"
           if (!(Test-Path "$dist\sunshine.exe")) { throw "未生成 sunshine.exe" }
           if (!(Test-Path "$dist\libtailcat.dll")) { throw "未打包 libtailcat.dll" }
           if (!(Test-Path "$dist\assets\web\index.html")) { throw "未打包 Web UI" }
+          if (!(Test-Path "$dist\third-party\vigembus_installer.exe")) { throw "未打包 ViGEmBus 安装器" }
+          if (!(Test-Path "$dist\drivers\sudovda")) { throw "未打包虚拟显示器驱动" }
 
-          $zip = "dist\StarCore-Windows-x64-slim.zip"
+          $zip = "dist\StarCore-Windows-x64.zip"
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path "$dist\*" -DestinationPath $zip -CompressionLevel Optimal
 
@@ -149,7 +151,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: StarCore-Windows-x64-slim
-          path: dist/StarCore-Windows-x64-slim.zip
+          name: StarCore-Windows-x64
+          path: dist/StarCore-Windows-x64.zip
           if-no-files-found: error
           retention-days: 14

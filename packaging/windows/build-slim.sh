@@ -17,7 +17,7 @@ if [[ "${MSYSTEM:-}" != "UCRT64" ]]; then
 fi
 
 BUILD_DIR="${BUILD_DIR:-build-slim}"
-DIST_DIR="${DIST_DIR:-dist/StarCore-slim}"
+DIST_DIR="${DIST_DIR:-dist/StarCore}"
 
 # 允许从 PowerShell 传入 Windows 风格路径，并转换为 CMake 可识别的混合路径。
 if [[ "${SUNSHINE_TAILCAT_DIR:-}" =~ ^[A-Za-z]: ]]; then
@@ -61,21 +61,26 @@ echo "==> 配置"
 cmake "${cmake_options[@]}"
 
 echo "==> 编译"
-ninja -C "$BUILD_DIR" sunshine sunshinesvc
+ninja -C "$BUILD_DIR" sunshine sunshinesvc dxgi-info audio-info vddinstall
 
 echo "==> 去除调试符号"
-strip -s "$BUILD_DIR/sunshine.exe" 2>/dev/null || true
-if [[ -f "$BUILD_DIR/tools/sunshinesvc.exe" ]]; then
-  strip -s "$BUILD_DIR/tools/sunshinesvc.exe" 2>/dev/null || true
-fi
+for exe in "$BUILD_DIR/sunshine.exe" "$BUILD_DIR/tools/sunshinesvc.exe" \
+           "$BUILD_DIR/tools/dxgi-info.exe" "$BUILD_DIR/tools/audio-info.exe" \
+           "$BUILD_DIR/tools/vddinstall.exe"; do
+  if [[ -f "$exe" ]]; then
+    strip -s "$exe" 2>/dev/null || true
+  fi
+done
 
-echo "==> 安装运行必需文件（不含驱动、ViGEmBus 安装器等可选项）"
-# application：sunshine.exe、sunshinesvc、运行时 DLL
+echo "==> 安装全部组件（与原版安装包一致，不做精简）"
+# application：sunshine.exe、sunshinesvc、HIDMaestro/USB-IP 助手、运行时 DLL
 # assets：Windows 脚本与默认资源
 # gamepad：ViGEmBus 安装器（虚拟 X360/DS4 手柄必需）
 # autostart / firewall：开机自启与防火墙脚本
+# virtual_display：SudoVDA 虚拟显示器驱动
+# dxgi / audio：诊断工具
 # Unspecified：通用资源与构建好的 Web UI（assets/web）
-for component in application assets gamepad autostart firewall Unspecified; do
+for component in application assets gamepad autostart firewall virtual_display dxgi audio Unspecified; do
   cmake --install "$BUILD_DIR" --prefix "$DIST_DIR" --component "$component"
 done
 
