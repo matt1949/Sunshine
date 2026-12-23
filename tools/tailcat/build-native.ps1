@@ -61,6 +61,17 @@ if ($Target -eq 'Windows') {
             $_ -and (Test-Path -LiteralPath (Join-Path $_ 'ucrt64/bin/gcc.exe'))
         } | Select-Object -First 1
         if (!$detected) {
+            # 最后兜底：在常见根目录下实际搜索 msys64 安装目录。
+            foreach ($root in @('C:\', 'D:\', $env:RUNNER_TEMP, $env:RUNNER_WORKSPACE, $env:SystemDrive + '\')) {
+                if (!$root -or !(Test-Path -LiteralPath $root)) { continue }
+                Get-ChildItem -LiteralPath $root -Filter 'msys64' -Directory -ErrorAction SilentlyContinue |
+                    ForEach-Object { $candidates += $_.FullName }
+            }
+            $detected = $candidates | Where-Object {
+                $_ -and (Test-Path -LiteralPath (Join-Path $_ 'ucrt64/bin/gcc.exe'))
+            } | Select-Object -First 1
+        }
+        if (!$detected) {
             throw "未找到 MSYS2 UCRT64 的 gcc，已尝试：$($candidates -join ', ')"
         }
         $Msys2 = $detected

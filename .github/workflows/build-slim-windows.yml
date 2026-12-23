@@ -62,6 +62,7 @@ jobs:
           Get-PSDrive C | Select-Object Used, Free
 
       - name: 安装 MSYS2 依赖
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -84,12 +85,15 @@ jobs:
 
       - name: 构建 Tailcat 运行时（远端游玩必需）
         shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
+          Write-Host "MSYS2_LOCATION=$env:MSYS2_LOCATION"
           .\tools\tailcat\build-native.ps1 -Target Windows `
             -TailcatSource "${{ github.workspace }}\tailcat-src" `
             -Go (Get-Command go).Source `
             -ToolCache "${{ runner.temp }}\tailcat-build" `
-            -Msys2 C:\msys64
+            -Msys2 "$env:MSYS2_LOCATION"
           if (!(Test-Path "cmake-build-tailcat\windows-amd64\libtailcat.dll")) {
             throw "libtailcat.dll 未生成"
           }
