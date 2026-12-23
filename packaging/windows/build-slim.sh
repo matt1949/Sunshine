@@ -45,6 +45,16 @@ else
   echo "警告：未提供 SUNSHINE_TAILCAT_DIR，打出的包不包含 libtailcat.dll，远端游玩将不可用。" >&2
 fi
 
+# .NET 10 SDK：CI 中 dotnet 不在 msys2 的 PATH 上，这里显式传给 CMake（HIDMaestro 需要）。
+if [[ -n "${DOTNET_EXECUTABLE:-}" ]]; then
+  if [[ "${DOTNET_EXECUTABLE}" == [A-Za-z]:* ]]; then
+    dotnet_exe="${DOTNET_EXECUTABLE//\\//}"
+  else
+    dotnet_exe="$(cygpath -m "${DOTNET_EXECUTABLE}")"
+  fi
+  cmake_options+=("-DDOTNET_EXECUTABLE=${dotnet_exe}")
+fi
+
 rm -rf "$BUILD_DIR" "$DIST_DIR"
 
 echo "==> 配置"
