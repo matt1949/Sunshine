@@ -54,6 +54,17 @@ jobs:
           "NODEJS_PATH=$nodeDir" >> $env:GITHUB_ENV
 
       # 运行器磁盘只有约 14 GB，先清掉与本次构建无关的 Android SDK / Chrome
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 记录 .NET 路径
+        shell: pwsh
+        run: |
+          $dotnet = (Get-Command dotnet).Source
+          "DOTNET_EXECUTABLE=$dotnet" >> $env:GITHUB_ENV
+
       - name: 释放磁盘空间
         shell: pwsh
         run: |
