@@ -2,6 +2,8 @@ name: 构建 Windows 轻量包
 
 # 手动触发：Actions -> 构建 Windows 轻量包 -> Run workflow
 on:
+  push:
+    branches: [slim-ci]
   workflow_dispatch:
     inputs:
       no_tray:
