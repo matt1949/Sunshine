@@ -110,6 +110,15 @@ TEST_F(BindAddressTest, IPv4AddressSelectsIPv4Family) {
   EXPECT_EQ(net::get_effective_address_family(net::af_e::BOTH), net::af_e::IPV4);
 }
 
+/** @brief An IPv4 wildcard must not silently turn dual-stack mode into IPv4-only. */
+TEST_F(BindAddressTest, IPv4WildcardPreservesDualStack) {
+  config::sunshine.bind_address = "0.0.0.0";
+
+  EXPECT_EQ(net::get_effective_address_family(net::af_e::IPV4), net::af_e::IPV4);
+  EXPECT_EQ(net::get_effective_address_family(net::af_e::BOTH), net::af_e::BOTH);
+  EXPECT_EQ(net::get_bind_address(net::af_e::BOTH), "::");
+}
+
 /**
  * @brief Test that an explicit IPv6 bind address does not override the configured family.
  */

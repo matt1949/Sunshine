@@ -217,6 +217,12 @@ int main(int argc, char *argv[]) {
   // the version should be printed to the log before anything else
   BOOST_LOG(info) << PROJECT_NAME << " version: " << PROJECT_VERSION << " commit: " << PROJECT_VERSION_COMMIT;
 
+  const auto configured_family = net::af_from_enum_string(config::sunshine.address_family);
+  const auto effective_family = net::get_effective_address_family(configured_family);
+  BOOST_LOG(info) << "Network listen configuration: family="sv << config::sunshine.address_family
+                  << ", effective="sv << (effective_family == net::IPV4 ? "ipv4" : "both")
+                  << ", bind="sv << net::get_bind_address(configured_family);
+
   // Log publisher metadata
   log_publisher_data();
 

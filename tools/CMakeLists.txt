@@ -48,6 +48,13 @@ target_link_libraries(sunshinesvc
         ${PLATFORM_LIBRARIES})
 target_compile_options(sunshinesvc PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
 
+add_executable(StarCore WIN32 starcore_launcher.cpp)
+target_link_libraries(StarCore
+        ws2_32
+        ${PLATFORM_LIBRARIES})
+target_compile_options(StarCore PRIVATE ${SUNSHINE_COMPILE_OPTIONS} -municode)
+target_link_options(StarCore PRIVATE -municode)
+
 add_executable(vddinstall vddinstall.cpp)
 set_target_properties(vddinstall PROPERTIES CXX_STANDARD 23)
 target_link_libraries(vddinstall

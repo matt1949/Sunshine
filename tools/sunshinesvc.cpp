@@ -24,6 +24,33 @@ HANDLE session_change_event;
 
 constexpr auto SERVICE_NAME = "SunshineService";
 
+// 由 main() 根据服务程序位置初始化，创建子进程时不再依赖 System32 或相对路径解析。
+std::wstring sunshine_executable_path;
+std::wstring sunshine_working_directory;
+
+/**
+ * @brief 向服务日志写入一条不依赖 Sunshine 日志系统的消息。
+ * @param log_file_handle 服务标准输出日志句柄。
+ * @param message 要写入的消息。
+ */
+void WriteServiceLog(HANDLE log_file_handle, const std::string &message) {
+  if (log_file_handle == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  DWORD written;
+  WriteFile(log_file_handle, message.data(), static_cast<DWORD>(message.size()), &written, nullptr);
+}
+
+/**
+ * @brief 记录一次 Win32 API 失败，保留服务显示 RUNNING 但子进程未启动时的真实原因。
+ * @param log_file_handle 服务标准输出日志句柄。
+ * @param operation 失败的操作名称。
+ */
+void LogWin32Error(HANDLE log_file_handle, std::string_view operation) {
+  const auto error = GetLastError();
+  WriteServiceLog(log_file_handle, std::format("{} failed with Win32 error {}\r\n", operation, error));
+}
+
 DWORD WINAPI HandlerEx(DWORD dwControl, DWORD dwEventType, LPVOID lpEventData, LPVOID lpContext) {
   switch (dwControl) {
     case SERVICE_CONTROL_INTERROGATE:
@@ -246,7 +273,12 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
   }
 
   // Only allow Sunshine.exe to inherit the log file handle, not all inheritable handles
-  UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &log_file_handle, sizeof(log_file_handle), nullptr, nullptr);
+  if (!UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &log_file_handle, sizeof(log_file_handle), nullptr, nullptr)) {
+    LogWin32Error(log_file_handle, "UpdateProcThreadAttribute(HANDLE_LIST)");
+    service_status.dwCurrentState = SERVICE_STOPPED;
+    SetServiceStatus(service_status_handle, &service_status);
+    return;
+  }
 
   // Tell SCM we're running (and stoppable now)
   service_status.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_PRESHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE;
@@ -263,21 +295,29 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
 
     auto console_token = DuplicateTokenForSession(console_session_id);
     if (console_token == nullptr) {
+      LogWin32Error(log_file_handle, "DuplicateTokenForSession");
       continue;
     }
 
     // Job objects cannot span sessions, so we must create one for each process
     auto job_handle = CreateJobObjectForChildProcess();
     if (job_handle == nullptr) {
+      LogWin32Error(log_file_handle, "CreateJobObjectForChildProcess");
       CloseHandle(console_token);
       continue;
     }
 
     // Start Sunshine.exe inside our job object
-    UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handle, sizeof(job_handle), nullptr, nullptr);
+    if (!UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handle, sizeof(job_handle), nullptr, nullptr)) {
+      LogWin32Error(log_file_handle, "UpdateProcThreadAttribute(JOB_LIST)");
+      CloseHandle(console_token);
+      CloseHandle(job_handle);
+      continue;
+    }
 
     PROCESS_INFORMATION process_info;
-    if (!CreateProcessAsUserW(console_token, L"Sunshine.exe", nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
+    if (!CreateProcessAsUserW(console_token, sunshine_executable_path.c_str(), nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, sunshine_working_directory.c_str(), (LPSTARTUPINFOW) &startup_info, &process_info)) {
+      LogWin32Error(log_file_handle, "CreateProcessAsUserW(Sunshine.exe)");
       CloseHandle(console_token);
       CloseHandle(job_handle);
       continue;
@@ -316,9 +356,14 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
             // Sunshine terminated itself.
 
             DWORD exit_code;
-            if (GetExitCodeProcess(process_info.hProcess, &exit_code) && exit_code == ERROR_SHUTDOWN_IN_PROGRESS) {
-              // Sunshine is asking for us to shut down, so gracefully stop ourselves.
-              SetEvent(stop_event);
+            if (GetExitCodeProcess(process_info.hProcess, &exit_code)) {
+              WriteServiceLog(log_file_handle, std::format("Sunshine.exe exited with code {} (0x{:08X})\r\n", exit_code, exit_code));
+              if (exit_code == ERROR_SHUTDOWN_IN_PROGRESS) {
+                // Sunshine is asking for us to shut down, so gracefully stop ourselves.
+                SetEvent(stop_event);
+              }
+            } else {
+              LogWin32Error(log_file_handle, "GetExitCodeProcess(Sunshine.exe)");
             }
             still_running = false;
             break;
@@ -377,7 +422,9 @@ int main(int argc, char *argv[]) {
       *last_sep = 0;
     }
   }
-  SetCurrentDirectoryW(module_path);
+  sunshine_working_directory = module_path;
+  sunshine_executable_path = sunshine_working_directory + L"\\Sunshine.exe";
+  SetCurrentDirectoryW(sunshine_working_directory.c_str());
 
   // Trigger our ServiceMain()
   return StartServiceCtrlDispatcher(service_table);

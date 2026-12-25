@@ -133,7 +133,11 @@ namespace net {
 
     boost::system::error_code ec;
     const auto bind_address = ip::make_address(config::sunshine.bind_address, ec);
-    return !ec && bind_address.is_v4() ? IPV4 : af;
+    // 0.0.0.0 是通配地址，不代表用户要限制为纯 IPv4；双栈模式应改用 :: 监听。
+    if (ec || bind_address.is_unspecified()) {
+      return af;
+    }
+    return bind_address.is_v4() ? IPV4 : af;
   }
 
   std::string_view af_to_any_address_string(const af_e af) {
@@ -151,6 +155,11 @@ namespace net {
   std::string get_bind_address(const af_e af) {
     // If bind_address is configured, use it
     if (!config::sunshine.bind_address.empty()) {
+      boost::system::error_code ec;
+      const auto configured = ip::make_address(config::sunshine.bind_address, ec);
+      if (!ec && configured.is_unspecified()) {
+        return std::string(af_to_any_address_string(af));
+      }
       return config::sunshine.bind_address;
     }
 

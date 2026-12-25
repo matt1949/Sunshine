@@ -140,6 +140,7 @@ jobs:
           if (!(Test-Path "$dist\third-party\vigembus_installer.exe")) { throw "未打包 ViGEmBus 安装器" }
           if (!(Test-Path "$dist\drivers\sudovda")) { throw "未打包虚拟显示器驱动" }
           if (!(Test-Path "$dist\Start-StarCore.bat")) { throw "未打包后台服务启动入口" }
+          if (!(Test-Path "$dist\StarCore.exe")) { throw "未打包图形启动器" }
 
           # VB-CABLE 许可允许原样分发官方 ZIP，但不允许未经许可集成进其他安装程序。
           # 因此只附带未修改的官方包，由用户手动以管理员安装并按提示重启。
